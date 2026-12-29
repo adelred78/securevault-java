@@ -1,0 +1,13 @@
+# Données créées par l'application : jamais sur GitHub
+data/
+vault/
+recovered/
+logs/
+
+# Fichiers compilés
+out/
+*.class
+
+.DS_Store
+.idea/
+.vscode/

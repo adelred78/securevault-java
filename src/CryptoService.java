@@ -1,21 +1,40 @@
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 
 public class CryptoService {
 
-    private static final String PASSWORD_HASH_ALGORITHM =
+    private static final String KEY_DERIVATION_ALGORITHM =
             "PBKDF2WithHmacSHA256";
 
-    private static final String ENCRYPTION_DERIVATION_ALGORITHM =
-            "PBKDF2WithHmacSHA256";
+    private static final String MAC_ALGORITHM =
+            "HmacSHA256";
+
+    /*
+     * Le mot de passe donne une clé maîtresse, jamais enregistrée.
+     * On en tire deux valeurs indépendantes, une par usage :
+     *
+     * - l'empreinte de connexion, enregistrée dans data/users.txt
+     * - la clé de chiffrement, gardée seulement en mémoire
+     *
+     * Connaître la première ne permet pas de retrouver la seconde.
+     */
+    private static final String AUTHENTICATION_CONTEXT =
+            "secure-vault/authentication";
+
+    private static final String ENCRYPTION_CONTEXT =
+            "secure-vault/encryption";
 
     private static final String AES_ALGORITHM =
             "AES/GCM/NoPadding";
@@ -23,8 +42,7 @@ public class CryptoService {
     private static final int SALT_LENGTH = 16;
     private static final int IV_LENGTH = 12;
 
-    private static final int PASSWORD_ITERATIONS = 120_000;
-    private static final int ENCRYPTION_ITERATIONS = 120_000;
+    private static final int ITERATIONS = 600_000;
 
     private static final int KEY_LENGTH = 256;
     private static final int GCM_TAG_LENGTH = 128;
@@ -44,10 +62,10 @@ public class CryptoService {
         byte[] salt = new byte[SALT_LENGTH];
         secureRandom.nextBytes(salt);
 
-        byte[] hash = deriveKey(
+        byte[] hash = deriveFor(
+                AUTHENTICATION_CONTEXT,
                 password,
-                salt,
-                PASSWORD_ITERATIONS
+                salt
         );
 
         String encodedSalt =
@@ -74,16 +92,20 @@ public class CryptoService {
                     Base64.getDecoder().decode(encodedSalt);
 
             byte[] hash =
-                    deriveKey(
+                    deriveFor(
+                            AUTHENTICATION_CONTEXT,
                             password,
-                            salt,
-                            PASSWORD_ITERATIONS
+                            salt
                     );
 
-            String actualHash =
-                    Base64.getEncoder().encodeToString(hash);
+            byte[] expected =
+                    Base64.getDecoder().decode(expectedHash);
 
-            return actualHash.equals(expectedHash);
+            // Comparaison en temps constant
+            return MessageDigest.isEqual(
+                    hash,
+                    expected
+            );
 
         } catch (IllegalArgumentException e) {
 
@@ -104,10 +126,10 @@ public class CryptoService {
                 Base64.getDecoder().decode(encodedSalt);
 
         byte[] keyBytes =
-                deriveKey(
+                deriveFor(
+                        ENCRYPTION_CONTEXT,
                         password,
-                        salt,
-                        ENCRYPTION_ITERATIONS
+                        salt
                 );
 
         return new SecretKeySpec(
@@ -116,16 +138,52 @@ public class CryptoService {
         );
     }
 
-    private byte[] deriveKey(
+    private byte[] deriveFor(
+            String context,
             String password,
-            byte[] salt,
-            int iterations
+            byte[] salt
+    ) {
+
+        byte[] masterKey =
+                deriveMasterKey(
+                        password,
+                        salt
+                );
+
+        try {
+
+            Mac mac =
+                    Mac.getInstance(MAC_ALGORITHM);
+
+            mac.init(
+                    new SecretKeySpec(
+                            masterKey,
+                            MAC_ALGORITHM
+                    )
+            );
+
+            return mac.doFinal(
+                    context.getBytes(StandardCharsets.UTF_8)
+            );
+
+        } catch (GeneralSecurityException e) {
+
+            throw new IllegalStateException(
+                    "Impossible de dériver la clé.",
+                    e
+            );
+        }
+    }
+
+    private byte[] deriveMasterKey(
+            String password,
+            byte[] salt
     ) {
 
         PBEKeySpec spec = new PBEKeySpec(
                 password.toCharArray(),
                 salt,
-                iterations,
+                ITERATIONS,
                 KEY_LENGTH
         );
 
@@ -133,7 +191,7 @@ public class CryptoService {
 
             SecretKeyFactory factory =
                     SecretKeyFactory.getInstance(
-                            PASSWORD_HASH_ALGORITHM
+                            KEY_DERIVATION_ALGORITHM
                     );
 
             return factory.generateSecret(spec)

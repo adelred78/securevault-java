@@ -1,4 +1,5 @@
 import javax.crypto.spec.SecretKeySpec;
+import java.io.Console;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
@@ -117,6 +118,31 @@ public class Main {
         scanner.close();
     }
 
+    // Dans un vrai terminal, le mot de passe n'est pas affiché
+    private static String readPassword(
+            Scanner scanner
+    ) {
+
+        Console console =
+                System.console();
+
+        if (console != null) {
+
+            char[] password =
+                    console.readPassword("Mot de passe : ");
+
+            return password == null
+                    ? ""
+                    : new String(password);
+        }
+
+        System.out.print(
+                "Mot de passe : "
+        );
+
+        return scanner.nextLine();
+    }
+
     private static void createAccount(
             Scanner scanner,
             AuthService authService,
@@ -150,12 +176,8 @@ public class Main {
             return;
         }
 
-        System.out.print(
-                "Mot de passe : "
-        );
-
         String password =
-                scanner.nextLine();
+                readPassword(scanner);
 
         if (password.isBlank()) {
 
@@ -231,12 +253,8 @@ public class Main {
             return;
         }
 
-        System.out.print(
-                "Mot de passe : "
-        );
-
         String password =
-                scanner.nextLine();
+                readPassword(scanner);
 
         if (password.isBlank()) {
 
